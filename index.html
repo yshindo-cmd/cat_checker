@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>成分チェッカー</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>成分チェッカー</h1>
+
+    <section>
+      <h2>成分表示の写真</h2>
+      <label for="image-input">撮影または画像を選択</label>
+      <input id="image-input" type="file" accept="image/*" capture="environment">
+      <p id="ocr-status" role="status" aria-live="polite"></p>
+      <img id="preview" alt="選択した成分表示のプレビュー" hidden>
+    </section>
+
+    <section>
+      <h2>成分テキスト</h2>
+      <label for="ingredient-text">読み取り結果の確認・編集、または直接入力</label>
+      <textarea id="ingredient-text" placeholder="成分表示の文字を貼り付けるか、直接入力してください"></textarea>
+      <button id="check-button" type="button">確認する</button>
+      <div id="result" role="status" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>

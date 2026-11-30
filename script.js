@@ -8,13 +8,18 @@ const NG_INGREDIENTS = [
   "チョコレート",
 ];
 
-const MAX_OCR_DIMENSION = 1000; // 長辺の最大ピクセル数
-const JPEG_QUALITY = 0.8;       // 圧縮率（0.0〜1.0）
+const SCALE_FACTOR = 1.8;       // 切り抜き後の拡大率（文字の潰れ軽減用）
+const MAX_OUTPUT_WIDTH = 1600;  // 大きくなりすぎないよう横幅上限を設定
+const CONTRAST_FACTOR = 1.45;   // コントラスト強調の強さ（1.0で変化なし）
+const BINARIZE_THRESHOLD = 165; // 二値化のしきい値（0〜255）
 
 const imageInput = document.getElementById("image-input");
 const cropArea = document.getElementById("crop-area");
 const preview = document.getElementById("preview");
+const binarizeToggle = document.getElementById("binarize-toggle");
 const cropOcrButton = document.getElementById("crop-ocr-button");
+const processedArea = document.getElementById("processed-area");
+const processedCanvas = document.getElementById("processed-canvas");
 const ocrStatus = document.getElementById("ocr-status");
 const ingredientText = document.getElementById("ingredient-text");
 const checkButton = document.getElementById("check-button");
@@ -61,61 +66,109 @@ function onImageSelected() {
   });
 }
 
+function preprocessCroppedCanvas(sourceCanvas, useBinarize) {
+  const targetWidth = Math.min(
+    MAX_OUTPUT_WIDTH,
+    Math.max(1, Math.round(sourceCanvas.width * SCALE_FACTOR))
+  );
+  const ratio = targetWidth / sourceCanvas.width;
+  const targetHeight = Math.max(1, Math.round(sourceCanvas.height * ratio));
+
+  processedCanvas.width = targetWidth;
+  processedCanvas.height = targetHeight;
+
+  const ctx = processedCanvas.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, targetWidth, targetHeight);
+  ctx.drawImage(sourceCanvas, 0, 0, targetWidth, targetHeight);
+
+  const imageData = ctx.getImageData(0, 0, targetWidth, targetHeight);
+  const pixels = imageData.data;
+
+  for (let i = 0; i < pixels.length; i += 4) {
+    // 輝度（グレースケール）を計算
+    const gray =
+      0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+
+    // 128を中心にコントラストを強調
+    let adjusted = (gray - 128) * CONTRAST_FACTOR + 128;
+    adjusted = Math.max(0, Math.min(255, adjusted));
+
+    // 必要に応じて二値化（白黒くっきり）
+    const finalValue = useBinarize
+      ? adjusted >= BINARIZE_THRESHOLD
+        ? 255
+        : 0
+      : adjusted;
+
+    pixels[i] = finalValue;
+    pixels[i + 1] = finalValue;
+    pixels[i + 2] = finalValue;
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+  processedArea.hidden = false;
+  return processedCanvas;
+}
+
 async function onCropAndRecognize() {
   if (!cropper) {
     return;
   }
 
   const token = ++ocrToken;
-  ocrStatus.textContent = "画像を最適化して読み取り中...";
+  ocrStatus.textContent = "画像を前処理中...";
   cropOcrButton.disabled = true;
 
   try {
-    const croppedCanvas = cropper.getCroppedCanvas({
-      maxWidth: MAX_OCR_DIMENSION,
-      maxHeight: MAX_OCR_DIMENSION,
+    const rawCropped = cropper.getCroppedCanvas({
       fillColor: "#ffffff",
     });
 
-    if (!croppedCanvas) {
+    if (!rawCropped) {
       throw new Error("画像の切り抜きに失敗しました。");
     }
 
-    const dataUrl = croppedCanvas.toDataURL("image/jpeg", JPEG_QUALITY);
-    const commaIndex = dataUrl.indexOf(",");
-    const base64 = dataUrl.slice(commaIndex + 1);
-    const mimeType = "image/jpeg";
+    const readyCanvas = preprocessCroppedCanvas(
+      rawCropped,
+      Boolean(binarizeToggle && binarizeToggle.checked)
+    );
 
-    const response = await fetch("/api/ocr", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
+    ocrStatus.textContent =
+      "文字を読み取り中...（初回は日本語データの読み込みに少し時間がかかります）";
+
+    const recognition = await Tesseract.recognize(readyCanvas, "jpn", {
+      logger: (info) => {
+        if (token !== ocrToken) {
+          return;
+        }
+        if (info && info.status === "recognizing text" && typeof info.progress === "number") {
+          const percent = Math.round(info.progress * 100);
+          ocrStatus.textContent = `文字を読み取り中...（${percent}%）`;
+        }
       },
-      body: JSON.stringify({
-        imageBase64: base64,
-        mimeType,
-      }),
     });
 
-    const data = await response.json().catch(() => ({}));
     if (token !== ocrToken) {
       return;
     }
 
-    if (!response.ok) {
-      throw new Error(data.error || "読み取りに失敗しました。");
-    }
+    const text = (recognition && recognition.data && recognition.data.text
+      ? recognition.data.text
+      : ""
+    ).trim();
 
-    const text = (data && data.text ? data.text : "").trim();
     if (!text) {
       ocrStatus.textContent =
-        "文字を読み取れませんでした。枠を調整し直すか、直接入力してください。";
+        "文字を読み取れませんでした。枠の調整や「白黒くっきり強調」を切り替えるか、直接入力してください。";
       return;
     }
 
     ingredientText.value = text;
     ocrStatus.textContent =
-      "読み取りが完了しました。内容を確認し、必要なら編集してください。";
+      "読み取りが完了しました。内容を確認・修正してから「確認する」を押してください。";
   } catch (error) {
     if (token !== ocrToken) {
       return;

@@ -22,7 +22,18 @@
         <div style="max-width: 100%; max-height: 60vh; overflow: hidden;">
           <img id="preview" alt="選択した成分表示のプレビュー" style="display: block; max-width: 100%;">
         </div>
+
+        <label style="display: block; margin-top: 0.75rem;">
+          <input id="binarize-toggle" type="checkbox">
+          白黒くっきり強調（二値化）を使う（背景が濃い・色付きの場合におすすめ）
+        </label>
+
         <button id="crop-ocr-button" type="button">この範囲を読み取る</button>
+      </div>
+
+      <div id="processed-area" hidden style="margin-top: 0.75rem;">
+        <p>OCRに渡した前処理済み画像（確認用）</p>
+        <canvas id="processed-canvas" style="max-width: 100%; height: auto; border: 1px solid #ccc;"></canvas>
       </div>
     </section>
 
@@ -33,9 +44,15 @@
       <button id="check-button" type="button">確認する</button>
       <div id="result" role="status" aria-live="polite"></div>
     </section>
+
+    <footer style="margin-top: 2rem; font-size: 0.85rem;">
+      <p>※画像は端末内（ブラウザ）のみで処理され、外部サーバーには送信されません。</p>
+      <p>※判定結果は参考情報です。読み取り誤りや登録外成分の可能性があるため、実際の表示や獣医師の案内もあわせてご確認ください。</p>
+    </footer>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/cropperjs@1.6.2/dist/cropper.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

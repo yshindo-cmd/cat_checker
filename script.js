@@ -11,7 +11,7 @@ const NG_INGREDIENTS = [
 const SCALE_FACTOR = 1.8;       // 切り抜き後の拡大率（文字の潰れ軽減用）
 const MAX_OUTPUT_WIDTH = 1600;  // 大きくなりすぎないよう横幅上限を設定
 const CONTRAST_FACTOR = 1.25;   // 「白黒くっきり」のコントラスト強調の強さ
-const BINARIZE_THRESHOLD = 10; // 「白黒くっきり」の二値化しきい値（0〜255）
+const BINARIZE_THRESHOLD = 50; // 「白黒くっきり」の二値化しきい値（0〜255）
 
 const imageInput = document.getElementById("image-input");
 const cropArea = document.getElementById("crop-area");

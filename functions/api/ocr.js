@@ -27,9 +27,10 @@ export async function onRequestPost(context) {
     ].join("\n");
 
     const model = "gemini-2.5-flash";
-    const endpoint = `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){model}:generateContent?key=${encodeURIComponent(
+    const endpoint =`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
       env.GEMINI_API_KEY
     )}`;
+    
 
     const geminiResponse = await fetch(endpoint, {
       method: "POST",

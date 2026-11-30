@@ -26,7 +26,7 @@ export async function onRequestPost(context) {
       "改行や記号も見える通りに再現してください。",
     ].join("\n");
 
-    const model = "gemini-3.8-flash";
+    const model = "gemini-4-hydrogen";
     const endpoint =`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
       env.GEMINI_API_KEY
     )}`;

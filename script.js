@@ -10,16 +10,17 @@ const NG_INGREDIENTS = [
 
 const SCALE_FACTOR = 1.8;       // 切り抜き後の拡大率（文字の潰れ軽減用）
 const MAX_OUTPUT_WIDTH = 1600;  // 大きくなりすぎないよう横幅上限を設定
-const CONTRAST_FACTOR = 1.45;   // コントラスト強調の強さ（1.0で変化なし）
-const BINARIZE_THRESHOLD = 165; // 二値化のしきい値（0〜255）
+const CONTRAST_FACTOR = 1.45;   // 「白黒くっきり」のコントラスト強調の強さ
+const BINARIZE_THRESHOLD = 165; // 「白黒くっきり」の二値化しきい値（0〜255）
 
 const imageInput = document.getElementById("image-input");
 const cropArea = document.getElementById("crop-area");
 const preview = document.getElementById("preview");
-const binarizeToggle = document.getElementById("binarize-toggle");
-const cropOcrButton = document.getElementById("crop-ocr-button");
-const processedArea = document.getElementById("processed-area");
-const processedCanvas = document.getElementById("processed-canvas");
+const confirmCropButton = document.getElementById("confirm-crop-button");
+const candidateArea = document.getElementById("candidate-area");
+const bwCanvas = document.getElementById("bw-canvas");
+const originalCanvas = document.getElementById("original-canvas");
+const recognizeButton = document.getElementById("recognize-button");
 const ocrStatus = document.getElementById("ocr-status");
 const ingredientText = document.getElementById("ingredient-text");
 const checkButton = document.getElementById("check-button");
@@ -30,7 +31,8 @@ let cropper = null;
 let ocrToken = 0;
 
 imageInput.addEventListener("change", onImageSelected);
-cropOcrButton.addEventListener("click", onCropAndRecognize);
+confirmCropButton.addEventListener("click", onConfirmCrop);
+recognizeButton.addEventListener("click", onRecognizeSelected);
 checkButton.addEventListener("click", checkIngredients);
 
 function onImageSelected() {
@@ -56,6 +58,7 @@ function onImageSelected() {
   previewUrl = URL.createObjectURL(file);
   preview.src = previewUrl;
   cropArea.hidden = false;
+  candidateArea.hidden = true;
   ocrStatus.textContent = "成分の部分に合わせて枠を調整してください。";
 
   cropper = new Cropper(preview, {
@@ -66,18 +69,35 @@ function onImageSelected() {
   });
 }
 
-function preprocessCroppedCanvas(sourceCanvas, useBinarize) {
+function getTargetDimensions(sourceCanvas) {
   const targetWidth = Math.min(
     MAX_OUTPUT_WIDTH,
     Math.max(1, Math.round(sourceCanvas.width * SCALE_FACTOR))
   );
   const ratio = targetWidth / sourceCanvas.width;
   const targetHeight = Math.max(1, Math.round(sourceCanvas.height * ratio));
+  return { targetWidth, targetHeight };
+}
 
-  processedCanvas.width = targetWidth;
-  processedCanvas.height = targetHeight;
+function drawOriginalCandidate(sourceCanvas, targetCanvas) {
+  const { targetWidth, targetHeight } = getTargetDimensions(sourceCanvas);
+  targetCanvas.width = targetWidth;
+  targetCanvas.height = targetHeight;
 
-  const ctx = processedCanvas.getContext("2d", { willReadFrequently: true });
+  const ctx = targetCanvas.getContext("2d");
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, targetWidth, targetHeight);
+  ctx.drawImage(sourceCanvas, 0, 0, targetWidth, targetHeight);
+}
+
+function drawBwCandidate(sourceCanvas, targetCanvas) {
+  const { targetWidth, targetHeight } = getTargetDimensions(sourceCanvas);
+  targetCanvas.width = targetWidth;
+  targetCanvas.height = targetHeight;
+
+  const ctx = targetCanvas.getContext("2d", { willReadFrequently: true });
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   ctx.fillStyle = "#ffffff";
@@ -88,20 +108,13 @@ function preprocessCroppedCanvas(sourceCanvas, useBinarize) {
   const pixels = imageData.data;
 
   for (let i = 0; i < pixels.length; i += 4) {
-    // 輝度（グレースケール）を計算
     const gray =
       0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
 
-    // 128を中心にコントラストを強調
     let adjusted = (gray - 128) * CONTRAST_FACTOR + 128;
     adjusted = Math.max(0, Math.min(255, adjusted));
 
-    // 必要に応じて二値化（白黒くっきり）
-    const finalValue = useBinarize
-      ? adjusted >= BINARIZE_THRESHOLD
-        ? 255
-        : 0
-      : adjusted;
+    const finalValue = adjusted >= BINARIZE_THRESHOLD ? 255 : 0;
 
     pixels[i] = finalValue;
     pixels[i + 1] = finalValue;
@@ -109,42 +122,62 @@ function preprocessCroppedCanvas(sourceCanvas, useBinarize) {
   }
 
   ctx.putImageData(imageData, 0, 0);
-  processedArea.hidden = false;
-  return processedCanvas;
 }
 
-async function onCropAndRecognize() {
+function onConfirmCrop() {
   if (!cropper) {
     return;
   }
 
+  const rawCropped = cropper.getCroppedCanvas({
+    fillColor: "#ffffff",
+  });
+
+  if (!rawCropped) {
+    ocrStatus.textContent =
+      "画像の切り抜きに失敗しました。もう一度枠を調整してください。";
+    return;
+  }
+
+  drawBwCandidate(rawCropped, bwCanvas);
+  drawOriginalCandidate(rawCropped, originalCanvas);
+  candidateArea.hidden = false;
+  ocrStatus.textContent =
+    "上下の画像を比べて、読みやすい方を選んで「選んだ画像で読み取る」を押してください。";
+}
+
+function getSelectedCandidateCanvas() {
+  const selected = document.querySelector('input[name="ocr-candidate"]:checked');
+  if (selected && selected.value === "original") {
+    return originalCanvas;
+  }
+  return bwCanvas;
+}
+
+async function onRecognizeSelected() {
+  const targetCanvas = getSelectedCandidateCanvas();
+  if (!targetCanvas || targetCanvas.width === 0 || targetCanvas.height === 0) {
+    ocrStatus.textContent = "先に画像の切り抜きを確定してください。";
+    return;
+  }
+
   const token = ++ocrToken;
-  ocrStatus.textContent = "画像を前処理中...";
-  cropOcrButton.disabled = true;
+  ocrStatus.textContent =
+    "文字を読み取り中...（初回は日本語データの読み込みに少し時間がかかります）";
+  recognizeButton.disabled = true;
+  confirmCropButton.disabled = true;
 
   try {
-    const rawCropped = cropper.getCroppedCanvas({
-      fillColor: "#ffffff",
-    });
-
-    if (!rawCropped) {
-      throw new Error("画像の切り抜きに失敗しました。");
-    }
-
-    const readyCanvas = preprocessCroppedCanvas(
-      rawCropped,
-      Boolean(binarizeToggle && binarizeToggle.checked)
-    );
-
-    ocrStatus.textContent =
-      "文字を読み取り中...（初回は日本語データの読み込みに少し時間がかかります）";
-
-    const recognition = await Tesseract.recognize(readyCanvas, "jpn", {
+    const recognition = await Tesseract.recognize(targetCanvas, "jpn", {
       logger: (info) => {
         if (token !== ocrToken) {
           return;
         }
-        if (info && info.status === "recognizing text" && typeof info.progress === "number") {
+        if (
+          info &&
+          info.status === "recognizing text" &&
+          typeof info.progress === "number"
+        ) {
           const percent = Math.round(info.progress * 100);
           ocrStatus.textContent = `文字を読み取り中...（${percent}%）`;
         }
@@ -155,14 +188,15 @@ async function onCropAndRecognize() {
       return;
     }
 
-    const text = (recognition && recognition.data && recognition.data.text
-      ? recognition.data.text
-      : ""
+    const text = (
+      recognition && recognition.data && recognition.data.text
+        ? recognition.data.text
+        : ""
     ).trim();
 
     if (!text) {
       ocrStatus.textContent =
-        "文字を読み取れませんでした。枠の調整や「白黒くっきり強調」を切り替えるか、直接入力してください。";
+        "文字を読み取れませんでした。もう一方の画像を選ぶか、枠を調整し直すか、直接入力してください。";
       return;
     }
 
@@ -176,7 +210,8 @@ async function onCropAndRecognize() {
     const detail = error && error.message ? `（${error.message}）` : "";
     ocrStatus.textContent = `読み取りに失敗しました${detail}。テキストボックスに直接入力または貼り付けしてください。`;
   } finally {
-    cropOcrButton.disabled = false;
+    recognizeButton.disabled = false;
+    confirmCropButton.disabled = false;
   }
 }
 

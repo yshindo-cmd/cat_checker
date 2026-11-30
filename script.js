@@ -8,17 +8,24 @@ const NG_INGREDIENTS = [
   "チョコレート",
 ];
 
+const MAX_OCR_DIMENSION = 1000; // 長辺の最大ピクセル数
+const JPEG_QUALITY = 0.8;       // 圧縮率（0.0〜1.0）
+
 const imageInput = document.getElementById("image-input");
+const cropArea = document.getElementById("crop-area");
 const preview = document.getElementById("preview");
+const cropOcrButton = document.getElementById("crop-ocr-button");
 const ocrStatus = document.getElementById("ocr-status");
 const ingredientText = document.getElementById("ingredient-text");
 const checkButton = document.getElementById("check-button");
 const result = document.getElementById("result");
 
 let previewUrl = "";
+let cropper = null;
 let ocrToken = 0;
 
 imageInput.addEventListener("change", onImageSelected);
+cropOcrButton.addEventListener("click", onCropAndRecognize);
 checkButton.addEventListener("click", checkIngredients);
 
 function onImageSelected() {
@@ -33,22 +40,51 @@ function onImageSelected() {
     return;
   }
 
+  if (cropper) {
+    cropper.destroy();
+    cropper = null;
+  }
+
   if (previewUrl) {
     URL.revokeObjectURL(previewUrl);
   }
   previewUrl = URL.createObjectURL(file);
   preview.src = previewUrl;
-  preview.hidden = false;
+  cropArea.hidden = false;
+  ocrStatus.textContent = "成分の部分に合わせて枠を調整してください。";
 
-  recognizeImage(file);
+  cropper = new Cropper(preview, {
+    viewMode: 1,
+    autoCropArea: 0.8,
+    responsive: true,
+    background: false,
+  });
 }
 
-async function recognizeImage(file) {
+async function onCropAndRecognize() {
+  if (!cropper) {
+    return;
+  }
+
   const token = ++ocrToken;
-  ocrStatus.textContent = "読み取り中...";
+  ocrStatus.textContent = "画像を最適化して読み取り中...";
+  cropOcrButton.disabled = true;
 
   try {
-    const { base64, mimeType } = await fileToBase64Payload(file);
+    const croppedCanvas = cropper.getCroppedCanvas({
+      maxWidth: MAX_OCR_DIMENSION,
+      maxHeight: MAX_OCR_DIMENSION,
+      fillColor: "#ffffff",
+    });
+
+    if (!croppedCanvas) {
+      throw new Error("画像の切り抜きに失敗しました。");
+    }
+
+    const dataUrl = croppedCanvas.toDataURL("image/jpeg", JPEG_QUALITY);
+    const commaIndex = dataUrl.indexOf(",");
+    const base64 = dataUrl.slice(commaIndex + 1);
+    const mimeType = "image/jpeg";
 
     const response = await fetch("/api/ocr", {
       method: "POST",
@@ -73,7 +109,7 @@ async function recognizeImage(file) {
     const text = (data && data.text ? data.text : "").trim();
     if (!text) {
       ocrStatus.textContent =
-        "文字を読み取れませんでした。テキストボックスに直接入力または貼り付けしてください。";
+        "文字を読み取れませんでした。枠を調整し直すか、直接入力してください。";
       return;
     }
 
@@ -86,28 +122,9 @@ async function recognizeImage(file) {
     }
     const detail = error && error.message ? `（${error.message}）` : "";
     ocrStatus.textContent = `読み取りに失敗しました${detail}。テキストボックスに直接入力または貼り付けしてください。`;
+  } finally {
+    cropOcrButton.disabled = false;
   }
-}
-
-function fileToBase64Payload(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const resultStr = String(reader.result || "");
-      const commaIndex = resultStr.indexOf(",");
-      if (commaIndex === -1) {
-        reject(new Error("画像データの変換に失敗しました。"));
-        return;
-      }
-      const header = resultStr.slice(0, commaIndex);
-      const base64 = resultStr.slice(commaIndex + 1);
-      const match = header.match(/data:([^;]+);base64/);
-      const mimeType = (match && match[1]) || file.type || "image/jpeg";
-      resolve({ base64, mimeType });
-    };
-    reader.onerror = () => reject(new Error("ファイルの読み込みに失敗しました。"));
-    reader.readAsDataURL(file);
-  });
 }
 
 function checkIngredients() {

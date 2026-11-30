@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>成分チェッカー</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cropperjs@1.6.2/dist/cropper.min.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -15,7 +16,14 @@
       <label for="image-input">撮影または画像を選択</label>
       <input id="image-input" type="file" accept="image/*" capture="environment">
       <p id="ocr-status" role="status" aria-live="polite"></p>
-      <img id="preview" alt="選択した成分表示のプレビュー" hidden>
+
+      <div id="crop-area" hidden>
+        <p>成分表示の部分だけ枠で囲んで「この範囲を読み取る」を押してください。</p>
+        <div style="max-width: 100%; max-height: 60vh; overflow: hidden;">
+          <img id="preview" alt="選択した成分表示のプレビュー" style="display: block; max-width: 100%;">
+        </div>
+        <button id="crop-ocr-button" type="button">この範囲を読み取る</button>
+      </div>
     </section>
 
     <section>
@@ -27,7 +35,7 @@
     </section>
   </main>
 
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/cropperjs@1.6.2/dist/cropper.min.js"></script>
   <script src="script.js"></script>
 </body>
 </html>
